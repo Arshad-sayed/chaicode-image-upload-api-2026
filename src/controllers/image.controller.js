@@ -1,11 +1,11 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { Image } from '../models/image.model.js';
-import { generateThumbnail, getImageDimensions } from '../utils/thumbnail.js';
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { Image } from "../models/image.model.js";
+import { generateThumbnail, getImageDimensions } from "../utils/thumbnail.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
+const UPLOAD_DIR = path.join(__dirname, "../../uploads");
 /**
  * TODO: Upload image
  *
@@ -20,7 +20,28 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  */
 export async function uploadImage(req, res, next) {
   try {
-    // Your code here
+    if (!req.file) {
+      return res.status(400).json({ error: { message: "No file uploaded" } });
+    }
+    const { filename, originalname, mimetype, size } = req.file;
+    const { description, tags } = req.body;
+    const imageDimensions = await getImageDimensions(req.file.path);
+    const thumbnail = await generateThumbnail(filename);
+
+    const splitTags = tags ? tags.split(",").map((tag) => tag.trim()) : [];
+    const { width, height } = imageDimensions;
+    const data = await Image.create({
+      originalName: originalname,
+      filename: filename,
+      mimetype: mimetype,
+      size: size,
+      width: width,
+      height: height,
+      thumbnailFilename: thumbnail,
+      description: description || "",
+      tags: splitTags,
+    });
+    return res.status(201).json(data);
   } catch (error) {
     next(error);
   }
@@ -57,7 +78,53 @@ export async function uploadImage(req, res, next) {
  */
 export async function listImages(req, res, next) {
   try {
-    // Your code here
+    const {
+      page = 1,
+      limit = 10,
+      search,
+      mimetype,
+      sortBy = "uploadDate",
+      sortOrder = "desc",
+    } = req.query;
+
+    const query = {};
+    if (search) {
+      query.$text = { $search: search };
+    }
+
+    if (mimetype) {
+      query.mimetype = mimetype;
+    }
+
+    const total = await Image.countDocuments(query);
+
+    const currentPage = Math.max(1, Number(page) || 1);
+    const currentLimit = Math.min(50, Math.max(1, Number(limit) || 10));
+
+    const pages = Math.ceil(total / currentLimit);
+    const skip = (currentPage - 1) * currentLimit;
+    const images = await Image.find(query)
+      .sort({
+        [sortBy]: sortOrder === "asc" ? 1 : -1,
+      })
+      .skip(skip)
+      .limit(currentLimit);
+
+    const totalSizeResult = await Image.aggregate([
+      { $match: query },
+      { $group: { _id: null, totalSize: { $sum: "$size" } } },
+    ]);
+    const totalSize = totalSizeResult[0]?.totalSize || 0;
+    return res.status(200).json({
+      data: images,
+      meta: {
+        total,
+        page: currentPage,
+        limit: currentLimit,
+        pages,
+        totalSize,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -72,7 +139,14 @@ export async function listImages(req, res, next) {
  */
 export async function getImage(req, res, next) {
   try {
-    // Your code here
+    const id = req.params.id;
+
+    const imageResult = await Image.findById(id);
+    if (!imageResult) {
+      return res.status(404).json({ error: { message: "Image not found" } });
+    }
+
+    return res.status(200).json(imageResult);
   } catch (error) {
     next(error);
   }
@@ -93,7 +167,23 @@ export async function getImage(req, res, next) {
  */
 export async function downloadImage(req, res, next) {
   try {
-    // Your code here
+    const id = req.params.id;
+    const imageResult = await Image.findById(id);
+    if (!imageResult) {
+      return res.status(404).json({ error: { message: "Image not found" } });
+    }
+
+    const filepath = path.join(UPLOAD_DIR, imageResult.filename);
+    if (!fs.existsSync(filepath)) {
+      return res.status(404).json({ error: { message: "file not found" } });
+    }
+
+    res.setHeader("Content-Type", imageResult.mimetype);
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${imageResult.originalName}"`,
+    );
+    return res.sendFile(filepath);
   } catch (error) {
     next(error);
   }
@@ -113,7 +203,23 @@ export async function downloadImage(req, res, next) {
  */
 export async function downloadThumbnail(req, res, next) {
   try {
-    // Your code here
+    const id = req.params.id;
+    const imageResult = await Image.findById(id);
+    if (!imageResult) {
+      return res.status(404).json({ error: { message: "Image not found" } });
+    }
+    const thumbnailPath = path.join(
+      UPLOAD_DIR,
+      "thumbnails",
+      imageResult.thumbnailFilename,
+    );
+
+    if (!fs.existsSync(thumbnailPath)) {
+      return res.status(404).json({ error: { message: "file not found" } });
+    }
+
+    res.setHeader("Content-Type", "image/jpeg");
+    return res.sendFile(thumbnailPath);
   } catch (error) {
     next(error);
   }
@@ -131,7 +237,40 @@ export async function downloadThumbnail(req, res, next) {
  */
 export async function deleteImage(req, res, next) {
   try {
-    // Your code here
+    const id = req.params.id;
+
+    const existingImage = await Image.findById(id);
+
+    if (!existingImage) {
+      return res.status(404).json({ error: { message: "Image not found" } });
+    }
+
+    const filepath = path.join(UPLOAD_DIR, existingImage.filename);
+
+    try {
+      await fs.promises.unlink(filepath);
+      console.log("Delete path:", filepath);
+console.log("File exists before delete:", fs.existsSync(filepath));
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+    }
+    const thumbnailpath = path.join(
+      UPLOAD_DIR,
+      "thumbnails",
+      existingImage.thumbnailFilename,
+    );
+
+    try {
+      await fs.promises.unlink(thumbnailpath);
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+    }
+    await Image.findByIdAndDelete(id);
+    return res.status(204).end();
   } catch (error) {
     next(error);
   }

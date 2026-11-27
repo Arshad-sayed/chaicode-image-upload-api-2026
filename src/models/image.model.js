@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
 /**
  * TODO: Define Image schema
@@ -10,10 +10,14 @@ import mongoose from 'mongoose';
  * - size: Number, required, min 1, max 5MB (5 * 1024 * 1024)
  * - width: Number, required, min 1
  * - height: Number, required, min 1
+ *
  * - thumbnailFilename: String, required
+ *
  * - description: String, optional, trim, maxlength 500, default ''
+ *
  * - tags: [String], optional, default [], max 10 tags
  *   Use validate: { validator: (arr) => arr.length <= 10, message: 'Cannot have more than 10 tags' }
+ *
  * - uploadDate: Date, default Date.now
  *
  * Options:
@@ -25,15 +29,79 @@ import mongoose from 'mongoose';
  * - Text index on originalName and description for search
  */
 
+//  * - width: Number, required, min 1
+//  * - height: Number, required, min 1
+
 const imageSchema = new mongoose.Schema(
   {
-    // Your schema fields here
+    originalName: {
+      type: String,
+      required: [true, "original name is required"],
+      trim: true,
+      maxlength: 255,
+    },
+    filename: {
+      type: String,
+      required: [true, "filename is required"],
+      unique: true,
+    },
+    mimetype: {
+      type: String,
+      required: [true, "mimetype is required"],
+      enum: ["image/jpeg", "image/png", "image/gif"],
+    },
+    size: {
+      type: Number,
+      required: [true, "size is required"],
+      min: 1,
+      max: 5 * 1024 * 1024,
+    },
+    width: {
+      type: Number,
+      required: [true, "width is required"],
+      min: 1,
+    },
+    height: {
+      type: Number,
+      required: [true, "height is required"],
+      min: 1,
+    },
+
+    thumbnailFilename: {
+      type: String,
+      required: [true, "thumbnail is required"],
+    },
+    description: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: "",
+    },
+
+    tags: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (arr) => arr.length <= 10,
+        message: "Cannot have more than 10 tags ",
+      },
+    },
+
+    uploadDate: {
+      type: Date,
+      default: Date.now,
+    },
   },
   {
-    // Schema options here
-  }
+    timestamps: true,
+  },
 );
 
+imageSchema.index({ uploadDate: -1 });
+imageSchema.index({ mimetype: 1, uploadDate: -1 });
+imageSchema.index({ originalName: "text", description: "text" });
+
+export const Image = mongoose.model("Image", imageSchema);
 // TODO: Add indexes
 // imageSchema.index({ uploadDate: -1 });
 // imageSchema.index({ mimetype: 1, uploadDate: -1 });

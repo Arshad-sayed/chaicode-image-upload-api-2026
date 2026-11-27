@@ -1,9 +1,10 @@
-import sharp from 'sharp';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import sharp from "sharp";
+import path from "path";
+import { fileURLToPath } from "url";
+import fs from "fs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const THUMBNAILS_DIR = path.join(__dirname, '../../uploads/thumbnails');
+const THUMBNAILS_DIR = path.join(__dirname, "../../uploads/thumbnails");
 
 /**
  * TODO: Generate thumbnail for uploaded image
@@ -36,6 +37,27 @@ const THUMBNAILS_DIR = path.join(__dirname, '../../uploads/thumbnails');
  */
 export async function generateThumbnail(filename) {
   // Your code here
+
+  const inputPath = path.join(__dirname, "../../uploads", filename);
+  const thumbnailName = `thumb-${filename.replace(/\.\w+$/, ".jpg")}`;
+  const outputPath = path.join(THUMBNAILS_DIR, thumbnailName);
+
+  await sharp(inputPath)
+    .resize(200, 200, {
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .jpeg({ quality: 30 })
+    .toFile(outputPath);
+
+  const originalSize = fs.statSync(inputPath).size;
+  const thumbnailSize = fs.statSync(outputPath).size;
+
+  if (thumbnailSize > originalSize) {
+    fs.copyFileSync(inputPath, outputPath);
+  }
+
+  return thumbnailName;
 }
 
 /**
@@ -58,5 +80,7 @@ export async function generateThumbnail(filename) {
  * // Returns: { width: 1920, height: 1080 }
  */
 export async function getImageDimensions(filepath) {
-  // Your code here
+  const metadata = await sharp(filepath).metadata();
+  const { width, height } = metadata;
+  return { width, height };
 }
